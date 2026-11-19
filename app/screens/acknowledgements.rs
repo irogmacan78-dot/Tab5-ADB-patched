@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 
 use devkit_ui::widgets::top_bar;
-use devkit_ui::{Component, Cx, Element, Screen, Ui, id};
+use devkit_ui::{Component, Cx, Element, Insets, Screen, Sides, Ui, id};
 
 const TEXT: &str = include_str!("../third_party_licenses.txt");
 const MARGIN: i16 = 24;
@@ -35,9 +35,8 @@ impl Component for AcknowledgementsScreen {
     fn view<'a>(&'a self, ui: &'a Ui<Back>) -> Element<'a, Back> {
         let caption = ui.theme().fonts.caption;
         let paragraphs: Vec<_> = self.paragraphs.iter().map(|p| ui.text(caption, p).wrap()).collect();
-        let body = ui.column(paragraphs).gap(GAP).padding_each(MARGIN, 0, MARGIN, MARGIN + ui.insets().bottom);
+        let body = ui.column(paragraphs).gap(GAP).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 0, right: MARGIN, bottom: MARGIN }));
         ui.column([top_bar(ui, Some(Back), "Acknowledgements", ui.empty()).scroll_border(id!("content")), ui.scroll(body).grow(1).id(id!("content"))])
-            .padding_each(0, ui.insets().top, 0, 0)
             .background(ui.colors().background)
     }
 }

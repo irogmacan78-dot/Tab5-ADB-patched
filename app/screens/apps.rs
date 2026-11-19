@@ -17,7 +17,7 @@ use agent_link::Link;
 use agent_link::protocol::CAP_APPS;
 use devkit_gfx::{ImageSource, TextOptions, TextRun};
 use devkit_ui::widgets::{divider, icon_button, menu, menu_divider, menu_item, progress_indicator, segmented, top_bar};
-use devkit_ui::{Align, Canvas, Child, CollectionLayout, ColorRole, Component, Cx, Elide, Element, Handle, Justify, Overlay, Part, Popover, PopoverAlign, Prop, Root, Screen, ScrollPosition, Sides, SplitRole, State, StateStyle, Task, This, Ui, id};
+use devkit_ui::{Align, Canvas, Child, CollectionLayout, ColorRole, Component, Cx, Elide, Element, Handle, Insets, Justify, Overlay, Part, Popover, PopoverAlign, Prop, Root, Screen, ScrollPosition, Sides, SplitRole, State, StateStyle, Task, This, Ui, id};
 use idf::log::error;
 use idf::sync::Mutex;
 
@@ -360,8 +360,7 @@ impl AppList {
         let body = ui.theme().fonts.body;
         let tabs = segmented(ui, &tabs, selected).style(&TAB_TRACK).part(Part::Item, |item| item.style(&TAB).width(0).grow(1)).part(Part::Label, |label| label.font(body)).grow(1);
         let bar = if ui.split_role() == SplitRole::None { ui.colors().background } else { ui.colors().surface };
-        ui.column([top_bar(ui, Some(ListMsg::Back), "Apps", actions), ui.row([tabs]).padding_each(MARGIN, 0, MARGIN, 16)])
-            .padding_each(0, ui.insets().top, 0, 0)
+        ui.column([top_bar(ui, Some(ListMsg::Back), "Apps", actions), ui.row([tabs]).padding_insets(Insets { left: MARGIN, top: 0, right: MARGIN, bottom: 16 })])
             .background(bar)
             .border(ui.colors().divider, 1)
             .border_sides(Sides::BOTTOM)
@@ -470,7 +469,7 @@ impl Component for AppList {
     }
 
     fn view<'a>(&'a self, ui: &'a Ui<ListMsg>) -> Element<'a, ListMsg> {
-        ui.column([self.header(ui), self.content(ui), ui.column([]).height(ui.insets().bottom)]).background(ui.colors().surface)
+        ui.column([self.header(ui), self.content(ui)]).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets::default())).background(ui.colors().surface)
     }
 }
 
@@ -692,8 +691,8 @@ impl Component for AppDetail {
         let theme = ui.theme();
         let back = ui.can_pop().then_some(DetailMsg::Back);
         let more = icon_button(ui, theme.icons.more, DetailMsg::OpenMenu).disabled(self.running).id(id!("more"));
-        let body = ui.column([self.head(ui), self.info(ui)]).gap(GAP).padding_each(MARGIN, 4, MARGIN, MARGIN + ui.insets().bottom);
-        ui.column([top_bar(ui, back, "App Info", more), ui.scroll(body).grow(1)]).padding_each(0, ui.insets().top, 0, 0).background(ui.colors().background)
+        let body = ui.column([self.head(ui), self.info(ui)]).gap(GAP).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 4, right: MARGIN, bottom: MARGIN }));
+        ui.column([top_bar(ui, back, "App Info", more), ui.scroll(body).grow(1)]).background(ui.colors().background)
     }
 }
 

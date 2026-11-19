@@ -10,7 +10,7 @@ use agent_link::protocol::VOLUME_SCALE;
 use bsp_rs::display;
 use devkit_net::wifi_manager::State as WifiState;
 use devkit_ui::widgets::{DropdownMenu, dropdown, segmented, slider, slider_value, switch, table, table_chevron, table_header, table_label, table_row, table_section, table_value, top_bar};
-use devkit_ui::{Align, AutoRotation, ColorMode, Component, Cx, Drag, Element, Input, RenderMode, Screen, Strips, Ui, id};
+use devkit_ui::{Align, AutoRotation, ColorMode, Component, Cx, Drag, Element, Input, Insets, RenderMode, Screen, Sides, Strips, Ui, id};
 use idf::heap::Caps;
 use idf::log::error;
 use idf::sync::OnceLock;
@@ -110,7 +110,7 @@ impl SettingsScreen {
 fn slider_row<'a, M: Copy>(ui: &'a Ui<M>, label: &'a str, text: &'a str, value: u8, on_drag: fn(Drag) -> M) -> Element<'a, M> {
     let theme = ui.theme();
     let header = ui.row([table_label(ui, label), ui.text(theme.fonts.caption, text).foreground(colors::MUTED)]).align(Align::Center);
-    table_row(ui, [ui.column([header, slider(ui, value, on_drag)]).padding_each(0, theme.widgets.unit.padding, 0, theme.widgets.unit.gap).grow(1)])
+    table_row(ui, [ui.column([header, slider(ui, value, on_drag)]).padding_insets(Insets { left: 0, top: theme.widgets.unit.padding, right: 0, bottom: theme.widgets.unit.gap }).grow(1)])
 }
 
 fn agent_mode_row<'a>(ui: &'a Ui<SettingsMsg>) -> Element<'a, SettingsMsg> {
@@ -118,7 +118,7 @@ fn agent_mode_row<'a>(ui: &'a Ui<SettingsMsg>) -> Element<'a, SettingsMsg> {
     let modes = segmented(ui, &[("Normal", SettingsMsg::AgentMode(0)), ("Limited", SettingsMsg::AgentMode(1))], agent_mode_index());
     let header = ui.row([table_label(ui, "Agent Mode"), modes]).align(Align::Center);
     let note = ui.text(theme.fonts.caption, AGENT_MODE_NOTE).foreground(colors::MUTED).wrap();
-    table_row(ui, [ui.column([header, note]).gap(theme.widgets.unit.gap).padding_each(0, theme.widgets.unit.padding, 0, theme.widgets.unit.padding).grow(1)])
+    table_row(ui, [ui.column([header, note]).gap(theme.widgets.unit.gap).padding_insets(Insets::new(Sides::VERTICAL, theme.widgets.unit.padding)).grow(1)])
 }
 
 impl Component for SettingsScreen {
@@ -235,7 +235,6 @@ impl Component for SettingsScreen {
             .grow(1)
             .id(id!("content")),
         ])
-        .padding_each(0, ui.insets().top, 0, 0)
         .background(c.background)
     }
 }

@@ -14,7 +14,7 @@ use agent_link::protocol::{CAP_AUDIO, ROTATION_RELEASE};
 use agent_link::{AudioSource, Frame, FrameHead, Link, Touch, VideoStart};
 use devkit_gfx::{Color, ImageFormat, Rect, Rotation, Target};
 use devkit_ui::widgets::{divider, vertical_divider};
-use devkit_ui::{Align, Bars, ColorRole, Component, Corners, Cx, Drag, Edge, Element, ExternalFrame, ExternalSurface, Handle, Justify, Policy, Presence, Prop, RenderMode, Screen, ScreenStyle, Sides, State, Strips, This, TouchPoint, Ui, id};
+use devkit_ui::{Align, Bars, ColorRole, Component, Corners, Cx, Drag, Edge, Element, ExternalFrame, ExternalSurface, Handle, Insets, Justify, Policy, Presence, Prop, RenderMode, Screen, ScreenStyle, Sides, State, Strips, This, TouchPoint, Ui, id};
 use idf::executor;
 use idf::executor::JoinHandle;
 use idf::cache::{self, Flags};
@@ -452,7 +452,8 @@ impl Player {
         transform.at = (at.x, at.y);
         frame.wrote(at);
         let mut target = frame.target().ok_or(idf::Error::INVALID_ARG)?;
-        let decoder = decoder_for(&mut self.decoder, frame.fb.format())?;
+        let fb = frame.fb.as_ref().ok_or(idf::Error::INVALID_ARG)?;
+        let decoder = decoder_for(&mut self.decoder, fb.format())?;
         let bytes = sram.as_mut();
         // The decoder refuses strip buffers off a 64-byte boundary.
         let (a, b) = bytes.split_at_mut(bytes.len() / 2 / 64 * 64);
@@ -987,7 +988,7 @@ fn reveal_hint<'a>(ui: &'a Ui<MirrorMsg>) -> Element<'a, MirrorMsg> {
     ui.row([ui.icon(icon(icons::REVEAL)).foreground(ColorRole::Primary), text])
         .gap(28)
         .align(Align::Center)
-        .padding_each(28 + i16::from(HINT_ACCENT), HINT_PADDING_Y, 32, HINT_PADDING_Y + i16::from(HINT_ACCENT))
+        .padding_insets(Insets { left: 28 + i16::from(HINT_ACCENT), top: HINT_PADDING_Y, right: 32, bottom: HINT_PADDING_Y + i16::from(HINT_ACCENT) })
         .background(ui.colors().surface)
         .radius(BAR_RADIUS)
         .corners(Corners::TOP_RIGHT)

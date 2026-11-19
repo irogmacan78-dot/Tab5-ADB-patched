@@ -13,7 +13,7 @@ use core::time::Duration;
 use devkit_net::Security;
 use devkit_net::wifi_manager::{JoinError, Manager, NetworkInfo, ScanEntry, ScanError, State as WifiState};
 use devkit_ui::widgets::{button, icon_button, modal, modal_actions, modal_message, modal_title, password_field, progress_indicator, switch, table, table_chevron, table_header, table_label, table_row, table_section, table_value, text_field, top_bar};
-use devkit_ui::{Align, Component, Cx, Element, Elide, Overlay, Screen, Task, TextBuffer, TextInput, This, Ui, id};
+use devkit_ui::{Align, Component, Cx, Element, Elide, Insets, Overlay, Screen, Sides, Task, TextBuffer, TextInput, This, Ui, id};
 use idf::log::error;
 
 use crate::fonts::{icon, small_icon};
@@ -144,7 +144,7 @@ impl WifiScreen {
             _ => lines.push(ui.text(caption, "Not connected").foreground(colors::MUTED)),
         }
         let padding = ui.theme().widgets.unit.padding;
-        let status = ui.column(lines).gap(STATUS_GAP).padding_each(padding, padding, padding, padding).id(id!("status"));
+        let status = ui.column(lines).gap(STATUS_GAP).padding_insets(Insets::new(Sides::ALL, padding)).id(id!("status"));
         table_section(ui, [toggle, status])
     }
 
@@ -240,7 +240,6 @@ impl Component for WifiScreen {
             ]));
         }
         ui.column([top_bar(ui, Some(Msg::Back), "Wi-Fi", refresh).scroll_border(id!("content")), table(ui, children).grow(1).id(id!("content"))])
-            .padding_each(0, ui.insets().top, 0, 0)
             .background(ui.colors().background)
             .task(|this| wifi::follow(this, WifiScreen::refresh))
     }
@@ -336,13 +335,12 @@ impl Component for SavedNetworksScreen {
 
     fn view<'a>(&'a self, ui: &'a Ui<SavedMsg>) -> Element<'a, SavedMsg> {
         let content = if self.networks.is_empty() {
-            ui.text(ui.theme().fonts.body, "No saved networks.").foreground(colors::MUTED).padding_each(8, SECTION_GAP, 8, 0)
+            ui.text(ui.theme().fonts.body, "No saved networks.").foreground(colors::MUTED).padding_insets(Insets { left: 8, top: SECTION_GAP, right: 8, bottom: 0 })
         } else {
             let rows: Vec<_> = self.networks.iter().enumerate().map(|(i, network)| self.row(ui, i, network)).collect();
             ui.column([spacer(ui), table_section(ui, rows)])
         };
         ui.column([top_bar(ui, Some(SavedMsg::Back), "Saved Networks", ui.empty()).scroll_border(id!("content")), table(ui, [content]).grow(1).id(id!("content"))])
-            .padding_each(0, ui.insets().top, 0, 0)
             .background(ui.colors().background)
             .task(|this| wifi::follow(this, SavedNetworksScreen::refresh))
     }

@@ -19,7 +19,7 @@ use agent_link::{AttrValue, Link, Rendered};
 use devkit_gfx::{ImageFormat, ImageSource};
 use devkit_image::{DecodeOptions, Decoder, Error, Fit, FileStream, Format, Orientation, ResizeOptions, Stream};
 use devkit_ui::widgets::{divider, icon_button, progress_indicator, table_header};
-use devkit_ui::{Align, Canvas, Component, Corners, Cx, Edge, Elide, Element, Justify, Overlay, Presence, Screen, Task, This, Ui, id};
+use devkit_ui::{Align, Canvas, Component, Corners, Cx, Edge, Elide, Element, Insets, Justify, Overlay, Presence, Screen, Sides, Task, This, Ui, id};
 use idf::executor::{self, JoinHandle, Receiver, Sender, Spawner, oneshot};
 use idf::heap::Caps;
 use idf::log::error;
@@ -688,7 +688,6 @@ impl Component for ImageInfoSheet {
     fn view<'a>(&'a self, ui: &'a Ui<SheetMsg>) -> Element<'a, SheetMsg> {
         let theme = ui.theme();
         let (width, height) = ui.screen_size();
-        let insets = ui.insets();
         let head = ui.row([ui.text(theme.fonts.title, "Details").ellipsis(Elide::End).grow(1), icon_button(ui, icon(icons::CLOSE), SheetMsg::Close).id(id!("close"))]).gap(GAP).align(Align::Center);
         let header = |title: &'a str| table_header(ui, title).padding_x(0);
         let mut body = vec![header("File"), stacked(ui, "Name", &self.name, theme.fonts.body)];
@@ -707,7 +706,7 @@ impl Component for ImageInfoSheet {
             .column([head, ui.scroll(ui.column(body)).max_height(SHEET_MAX_HEIGHT.min(height - MARGIN * 4))])
             .gap(8)
             .width(sheet_width)
-            .padding_each(MARGIN, MARGIN, MARGIN, MARGIN + insets.bottom)
+            .padding_insets(ui.edge_padding(Sides::BOTTOM, Insets::new(Sides::ALL, MARGIN)))
             .background(ui.colors().surface)
             .radius(SHEET_RADIUS)
             .corners(Corners::TOP)

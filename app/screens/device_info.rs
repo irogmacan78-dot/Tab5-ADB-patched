@@ -12,7 +12,7 @@ use core::time::Duration;
 
 use adb::link::Connection;
 use devkit_ui::widgets::{progress_bar, progress_indicator, segmented, table_header, table_section, top_bar};
-use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Element, Justify, Part, Prop, Rect, Screen, State, StateStyle, This, Ui, id};
+use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Element, Insets, Justify, Part, Prop, Rect, Screen, Sides, State, StateStyle, This, Ui, id};
 use idf::executor;
 use idf::log::error;
 
@@ -156,10 +156,10 @@ impl DeviceInfoScreen {
             let [a, b, c, d, e, f] = cards;
             let row = |cards: [Element<'a, Msg>; 3]| ui.row(cards.map(|card| card.width(0).grow(1))).gap(GAP).grow(1);
             let grid = ui.column([row([a, b, c]), row([d, e, f])]).gap(GAP).grow(1);
-            ui.row([self.device_card(ui, true).width(DEVICE_CARD_WIDTH), grid]).gap(GAP).padding_each(MARGIN, 4, MARGIN, MARGIN).grow(1)
+            ui.row([self.device_card(ui, true).width(DEVICE_CARD_WIDTH), grid]).gap(GAP).padding_insets(Insets { left: MARGIN, top: 4, right: MARGIN, bottom: MARGIN }).grow(1)
         } else {
             let grid = ui.grid(2, cards.map(|card| card.height(CARD_HEIGHT_PORTRAIT))).gap(GAP);
-            ui.scroll(ui.column([self.device_card(ui, false), grid]).gap(GAP).padding_each(MARGIN, 0, MARGIN, MARGIN + ui.insets().bottom)).grow(1)
+            ui.scroll(ui.column([self.device_card(ui, false), grid]).gap(GAP).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 0, right: MARGIN, bottom: MARGIN }))).grow(1)
         }
     }
 
@@ -177,7 +177,7 @@ impl DeviceInfoScreen {
         let badge = ui.row([ui.icon(icon(icons::ANDROID)).foreground(colors::ANDROID)]).size(BADGE_SIZE, BADGE_SIZE).radius(16).align(Align::Center).justify(Justify::Center).background(colors::ANDROID_BADGE);
         let title = ui.text(theme.fonts.title, name);
         if landscape {
-            card(ui, [badge, title.padding_each(0, 16, 0, 0), sub(ui, maker), sub(ui, version)])
+            card(ui, [badge, title.padding_insets(Insets::new(Sides::TOP, 16)), sub(ui, maker), sub(ui, version)])
         } else {
             let text = ui.column([title, sub(ui, join(ui, &[maker, version]))]).gap(4).grow(1);
             ui.row([badge, text]).gap(GAP).align(Align::Center).padding(CARD_PADDING).radius(RADIUS).background(ui.colors().surface)
@@ -287,13 +287,13 @@ impl DeviceInfoScreen {
         };
         let stats = table_section(ui, [info_row(ui, "Load average", load), info_row(ui, "Battery", battery)]);
         if landscape {
-            let cpu = card(ui, [metric_head(ui, icons::CPU, "CPU", total), cpu_chart.grow(1), cores.padding_each(0, 8, 0, 0)]).grow(1);
+            let cpu = card(ui, [metric_head(ui, icons::CPU, "CPU", total), cpu_chart.grow(1), cores.padding_insets(Insets::new(Sides::TOP, 8))]).grow(1);
             let memory = card(ui, [metric_head(ui, icons::MEMORY, "Memory", memory), memory_chart.grow(1)]).grow(1);
-            ui.row([cpu.width(0).grow(3), ui.column([memory, stats]).gap(GAP).width(0).grow(2)]).gap(GAP).padding_each(MARGIN, 4, MARGIN, MARGIN).grow(1)
+            ui.row([cpu.width(0).grow(3), ui.column([memory, stats]).gap(GAP).width(0).grow(2)]).gap(GAP).padding_insets(Insets { left: MARGIN, top: 4, right: MARGIN, bottom: MARGIN }).grow(1)
         } else {
-            let cpu = card(ui, [metric_head(ui, icons::CPU, "CPU", total), cpu_chart.height(CHART_HEIGHT_PORTRAIT), cores.padding_each(0, 8, 0, 0)]);
+            let cpu = card(ui, [metric_head(ui, icons::CPU, "CPU", total), cpu_chart.height(CHART_HEIGHT_PORTRAIT), cores.padding_insets(Insets::new(Sides::TOP, 8))]);
             let memory = card(ui, [metric_head(ui, icons::MEMORY, "Memory", memory), memory_chart.height(CHART_HEIGHT_PORTRAIT)]);
-            ui.scroll(ui.column([cpu, memory, stats]).gap(GAP).padding_each(MARGIN, 0, MARGIN, MARGIN + ui.insets().bottom)).grow(1)
+            ui.scroll(ui.column([cpu, memory, stats]).gap(GAP).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 0, right: MARGIN, bottom: MARGIN }))).grow(1)
         }
     }
 
@@ -337,7 +337,7 @@ impl DeviceInfoScreen {
             ("Kernel", hw.kernel.as_deref().unwrap_or("")),
             ("Fingerprint", prop("ro.build.fingerprint")),
         ]);
-        ui.scroll(ui.column([device, system, build]).padding_each(MARGIN, 0, MARGIN, MARGIN + ui.insets().bottom)).grow(1).id(id!("details-scroll"))
+        ui.scroll(ui.column([device, system, build]).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 0, right: MARGIN, bottom: MARGIN }))).grow(1).id(id!("details-scroll"))
     }
 }
 
@@ -370,11 +370,11 @@ impl Component for DeviceInfoScreen {
         }
         .grow(1);
         let header = if landscape {
-            top_bar(ui, Some(Msg::Back), "Device Info", ui.row([tabs(ui, self.tab).width(TABS_WIDTH_LANDSCAPE)]).padding_each(0, 0, MARGIN - ui.theme().widgets.top_bar.padding_x, 0)).scroll_border(id!("details-scroll"))
+            top_bar(ui, Some(Msg::Back), "Device Info", ui.row([tabs(ui, self.tab).width(TABS_WIDTH_LANDSCAPE)]).padding_insets(Insets::new(Sides::RIGHT, MARGIN - ui.theme().widgets.top_bar.padding_x))).scroll_border(id!("details-scroll"))
         } else {
-            ui.column([top_bar(ui, Some(Msg::Back), "Device Info", ui.empty()), ui.row([tabs(ui, self.tab).grow(1)]).padding_each(MARGIN, 0, MARGIN, GAP)]).scroll_border(id!("details-scroll"))
+            ui.column([top_bar(ui, Some(Msg::Back), "Device Info", ui.empty()), ui.row([tabs(ui, self.tab).grow(1)]).padding_insets(Insets { left: MARGIN, top: 0, right: MARGIN, bottom: GAP })]).scroll_border(id!("details-scroll"))
         };
-        ui.column([header, body]).padding_each(0, ui.insets().top, 0, 0).background(ui.colors().background)
+        ui.column([header, body]).background(ui.colors().background)
     }
 }
 
@@ -515,13 +515,13 @@ fn card_head<'a>(ui: &'a Ui<Msg>, glyph: char, title: &'a str) -> Element<'a, Ms
 }
 
 fn info_card<'a>(ui: &'a Ui<Msg>, glyph: char, title: &'a str, lines: impl IntoIterator<Item = Element<'a, Msg>>) -> Element<'a, Msg> {
-    let mut children = vec![card_head(ui, glyph, title).padding_each(0, 0, 0, 12)];
+    let mut children = vec![card_head(ui, glyph, title).padding_insets(Insets::new(Sides::BOTTOM, 12))];
     children.extend(lines);
     card(ui, children)
 }
 
 fn metric_head<'a>(ui: &'a Ui<Msg>, glyph: char, title: &'a str, value: &'a str) -> Element<'a, Msg> {
-    ui.row([card_head(ui, glyph, title).grow(1), ui.text(ui.theme().fonts.title, value)]).align(Align::Center).padding_each(0, 0, 0, 12)
+    ui.row([card_head(ui, glyph, title).grow(1), ui.text(ui.theme().fonts.title, value)]).align(Align::Center).padding_insets(Insets::new(Sides::BOTTOM, 12))
 }
 
 fn headline<'a>(ui: &'a Ui<Msg>, text: &'a str) -> Element<'a, Msg> {

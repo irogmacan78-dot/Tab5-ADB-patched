@@ -10,7 +10,7 @@ use agent_link::protocol::{CAP_AUDIO, SUBTITLE_ALBUM, SUBTITLE_ARTIST};
 use agent_link::{AudioSource, Link, PlayState};
 use devkit_gfx::{TextOptions, TextRun};
 use devkit_ui::widgets::{slider, slider_value, top_bar};
-use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Drag, Element, Icon, Justify, Overlay, Part, Prop, Screen, State, Task, This, Ui, id};
+use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Drag, Element, Icon, Insets, Justify, Overlay, Part, Prop, Screen, Sides, State, Task, This, Ui, id};
 use idf::executor;
 use idf::time::Instant;
 
@@ -261,7 +261,7 @@ impl NowPlayingScreen {
         let fonts = &theme.fonts;
         let title = ui.canvas(Self::draw_title).height(TITLE_HEIGHT).width_fraction(1, 1).id(id!("title"));
         let subtitle = ui.canvas(Self::draw_subtitle).height(fonts.body.line_height()).width_fraction(1, 1).id(id!("subtitle"));
-        let titles = ui.column([title, subtitle]).gap(TITLE_GAP).padding_each(0, 0, 0, title_bottom);
+        let titles = ui.column([title, subtitle]).gap(TITLE_GAP).padding_insets(Insets::new(Sides::BOTTOM, title_bottom));
         ui.column([titles, seek, transport, volume]).gap(GAP)
     }
 }
@@ -336,17 +336,16 @@ impl Component for NowPlayingScreen {
     fn view<'a>(&'a self, ui: &'a Ui<Msg>) -> Element<'a, Msg> {
         let (width, height) = ui.screen_size();
         let bar = top_bar(ui, Some(Msg::Back), "Now Playing", ui.empty());
-        let insets = ui.insets();
         let screen = if width > height {
             let area = ui.column([self.controls(ui, LANDSCAPE_TITLE_BOTTOM)]).justify(Justify::Center).padding_x(PAD).grow(1);
             let left = ui.column([bar, area]).grow(1);
-            let right = ui.column([self.art(ui)]).justify(Justify::End).width(ART).padding_each(0, 0, 0, PAD);
-            ui.row([left, right]).padding_each(0, insets.top, PAD, insets.bottom)
+            let right = ui.column([self.art(ui)]).justify(Justify::End).width(ART).padding_insets(ui.edge_padding(Sides::TOP, Insets::new(Sides::BOTTOM, PAD)));
+            ui.row([left, right]).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets::new(Sides::RIGHT, PAD)))
         } else {
             let art = ui.row([self.art(ui)]).justify(Justify::Center);
             let space = |weight: u8| ui.column([]).grow(weight);
             let contents = ui.column([space(5), art, space(6), self.controls(ui, PORTRAIT_TITLE_BOTTOM), space(8)]).padding_x(PAD).grow(1);
-            ui.column([bar, contents]).padding_each(0, insets.top, 0, insets.bottom)
+            ui.column([bar, contents]).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets::default()))
         };
         screen.background(ui.colors().surface)
     }

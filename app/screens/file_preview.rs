@@ -12,7 +12,7 @@ use core::ffi::CStr;
 
 use devkit_gfx::FontChain;
 use devkit_ui::widgets::{divider, icon_button, menu, menu_item, top_bar};
-use devkit_ui::{Align, Component, Cx, Elide, Element, Overlay, Popover, PopoverAlign, Root, Screen, Ui, id};
+use devkit_ui::{Align, Component, Cx, Elide, Element, Insets, Overlay, Popover, PopoverAlign, Root, Screen, Sides, Ui, id};
 use idf::log::error;
 use idf::sync::Mutex;
 
@@ -253,8 +253,7 @@ impl Component for FilePreviewScreen {
             Some(Preview::Apk(apk)) => Some(apk.view(ui).padding(MARGIN).radius(RADIUS).background(ui.colors().surface)),
             Some(Preview::Image(image)) => {
                 return ui
-                    .column([top_bar(ui, Some(Msg::Back), self.file.name(), more), ui.column([image.view(ui)]).grow(1).padding_each(MARGIN, 4, MARGIN, MARGIN + ui.insets().bottom)])
-                    .padding_each(0, ui.insets().top, 0, 0)
+                    .column([top_bar(ui, Some(Msg::Back), self.file.name(), more), ui.column([image.view(ui)]).grow(1).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 4, right: MARGIN, bottom: MARGIN }))])
                     .background(ui.colors().background);
             }
             None => None,
@@ -264,8 +263,7 @@ impl Component for FilePreviewScreen {
             Some(preview) => ui.column([preview, self.info(ui)]).gap(GAP),
             None => ui.column([self.info(ui)]),
         };
-        ui.column([top_bar(ui, Some(Msg::Back), self.file.name(), more), ui.scroll(body.padding_each(MARGIN, 4, MARGIN, MARGIN + ui.insets().bottom)).grow(1)])
-            .padding_each(0, ui.insets().top, 0, 0)
+        ui.column([top_bar(ui, Some(Msg::Back), self.file.name(), more), ui.scroll(body.padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 4, right: MARGIN, bottom: MARGIN }))).grow(1)])
             .background(ui.colors().background)
     }
 }

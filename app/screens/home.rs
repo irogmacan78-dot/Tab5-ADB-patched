@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use devkit_gfx::{Color, FontChain};
 use devkit_net::wifi_manager::State as WifiState;
 use devkit_ui::widgets::text_field;
-use devkit_ui::{Align, ColorRole, Component, Cx, Element, Handle, Icon, Justify, Overlay, Prop, Root, Screen, Sides, State, StateStyle, TextBuffer, TextInput, Transition, Ui, id};
+use devkit_ui::{Align, ColorRole, Component, Cx, Element, Handle, Icon, Insets, Justify, Overlay, Prop, Root, Screen, Sides, State, StateStyle, TextBuffer, TextInput, Transition, Ui, id};
 use idf::sync::Mutex;
 
 use crate::fonts::{HERO, icon, small_icon};
@@ -146,7 +146,7 @@ impl HomeScreen {
             let rows: Vec<_> = self.recent.iter().enumerate().map(|(i, address)| recent_row(ui, address, Msg::Recent(i))).collect();
             ui.scroll(ui.column(rows)).grow(1)
         };
-        let recent = ui.column([ui.text(caption, "RECENT").foreground(colors::MUTED).padding_each(0, 8, 0, 4), list]).grow(1);
+        let recent = ui.column([ui.text(caption, "RECENT").foreground(colors::MUTED).padding_insets(Insets { left: 0, top: 8, right: 0, bottom: 4 }), list]).grow(1);
         card(ui, ui.column([header, input, recent]).gap(20).grow(1)).grow(1).task(|this| wifi::follow(this, |_: &mut HomeScreen| {}))
     }
 }
@@ -206,7 +206,7 @@ impl Component for HomeScreen {
             ui.column([self.hero(ui, false), self.usb(ui, false), self.wireless(ui)])
         };
         body.gap(GAP)
-            .padding_each(24, ui.insets().top + 4, 24, 24)
+            .padding_insets(ui.edge_padding(Sides::TOP, Insets { left: 24, top: 4, right: 24, bottom: 24 }))
             .background(ui.colors().background)
             .focusable()
             .id(id!("home"))

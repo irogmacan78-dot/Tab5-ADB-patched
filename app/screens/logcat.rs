@@ -16,7 +16,7 @@ use core::time::Duration;
 
 use adb::link::Connection;
 use devkit_ui::widgets::{icon_button, segmented, text_field, top_bar};
-use devkit_ui::{Align, CollectionLayout, ColorRole, Component, Corners, Cx, Edge, Elide, Element, Handle, Justify, Overlay, Part, Presence, Prop, Root, Screen, ScrollEdge, ScrollPosition, ScrollTarget, Shadow, Sides, State, StateStyle, Task, TextBuffer, TextInput, This, Ui, id};
+use devkit_ui::{Align, CollectionLayout, ColorRole, Component, Corners, Cx, Edge, Elide, Element, Handle, Insets, Justify, Overlay, Part, Presence, Prop, Root, Screen, ScrollEdge, ScrollPosition, ScrollTarget, Shadow, Sides, State, StateStyle, Task, TextBuffer, TextInput, This, Ui, id};
 use idf::executor;
 use idf::heap::Caps;
 use idf::log::error;
@@ -268,11 +268,12 @@ impl LogcatScreen {
         ]);
         let filter = text_field(ui, &self.filter, Msg::Input).placeholder("Filter").grow(1).id(id!("filter"));
         let header = if width > height {
-            ui.row([top_bar(ui, Some(Msg::Back), "Logcat", ui.empty()), self.levels(ui), filter, actions]).gap(GAP).align(Align::Center).padding_each(0, 0, 0, 8)
+            let tools = ui.row([self.levels(ui), filter, actions]).gap(GAP).align(Align::Center).padding_insets(ui.edge_padding(Sides::TOP, Insets::new(Sides::VERTICAL, ui.theme().widgets.top_bar.padding_y))).grow(1);
+            ui.row([top_bar(ui, Some(Msg::Back), "Logcat", ui.empty()), tools]).gap(GAP).align(Align::Center)
         } else {
-            ui.column([top_bar(ui, Some(Msg::Back), "Logcat", actions), ui.row([self.levels(ui), filter]).gap(GAP).align(Align::Center).padding_each(MARGIN, 0, MARGIN, GAP)])
+            ui.column([top_bar(ui, Some(Msg::Back), "Logcat", actions), ui.row([self.levels(ui), filter]).gap(GAP).align(Align::Center).padding_insets(Insets { left: MARGIN, top: 0, right: MARGIN, bottom: GAP })])
         };
-        header.padding_each(0, ui.insets().top, 0, 0).background(ui.colors().background).border(ui.colors().divider, 1).border_sides(Sides::BOTTOM)
+        header.background(ui.colors().background).border(ui.colors().divider, 1).border_sides(Sides::BOTTOM)
     }
 
     fn row<'a>(&'a self, index: usize, ui: &'a Ui<Msg>) -> Element<'a, Msg> {
@@ -457,7 +458,7 @@ impl Component for LogcatScreen {
     }
 
     fn view<'a>(&'a self, ui: &'a Ui<Msg>) -> Element<'a, Msg> {
-        ui.column([self.header(ui), self.lines(ui), ui.column([]).height(ui.insets().bottom)]).background(ui.colors().surface).focusable().id(id!("logcat"))
+        ui.column([self.header(ui), self.lines(ui)]).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets::default())).background(ui.colors().surface).focusable().id(id!("logcat"))
     }
 }
 
@@ -596,7 +597,6 @@ impl Component for LogDetail {
     fn view<'a>(&'a self, ui: &'a Ui<DetailMsg>) -> Element<'a, DetailMsg> {
         let theme = ui.theme();
         let (width, height) = ui.screen_size();
-        let insets = ui.insets();
         let badge = ui.row([ui.text(theme.fonts.body, self.line.level.name())]).height(44).padding_x(14).radius(10).align(Align::Center).background(tonal_color(self.line.level)).foreground(level_color(self.line.level)).shrink(0);
         let title = self.line.header.as_ref().map_or(self.line.level.name(), |(_, _, _, tag)| tag.as_str());
         let head = ui.row([badge, ui.text(theme.fonts.title, title).ellipsis(Elide::End).grow(1), icon_button(ui, icon(icons::CLOSE), DetailMsg::Close).id(id!("close"))]).gap(GAP).align(Align::Center);
@@ -606,7 +606,7 @@ impl Component for LogDetail {
             .column([head, self.info(ui), message, self.actions(ui)])
             .gap(20)
             .width(sheet_width)
-            .padding_each(MARGIN, MARGIN, MARGIN, MARGIN + insets.bottom)
+            .padding_insets(ui.edge_padding(Sides::BOTTOM, Insets::new(Sides::ALL, MARGIN)))
             .background(ui.colors().surface)
             .radius(SHEET_RADIUS)
             .corners(Corners::TOP)

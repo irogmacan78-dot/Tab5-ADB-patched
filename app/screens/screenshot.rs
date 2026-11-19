@@ -17,7 +17,7 @@ use agent_link::protocol::CAP_PREVIEW;
 use devkit_gfx::ImageSource;
 use devkit_image::Format;
 use devkit_ui::widgets::{button_from, button_label, progress_indicator, top_bar};
-use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Element, Justify, Overlay, Prop, Root, Screen, State, StateStyle, Task, This, Ui, id};
+use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Element, Insets, Justify, Overlay, Prop, Root, Screen, Sides, State, StateStyle, Task, This, Ui, id};
 use idf::heap::Caps;
 use idf::log::{error, info};
 
@@ -367,9 +367,8 @@ impl Component for ScreenshotScreen {
                 button_from(ui.row([ui.icon(small_icon(icons::DOWNLOAD)), button_label(ui, "Save")]), b.primary, Msg::Save).height(ACTION_HEIGHT).disabled(!taken).id(id!("save")),
             ])
             .gap(ACTION_GAP)
-            .padding_each(0, 0, MARGIN - ui.theme().widgets.top_bar.padding_x, 0);
-        ui.column([top_bar(ui, Some(Msg::Back), "Screenshot", actions), ui.column([self.stage(ui)]).grow(1).padding_each(MARGIN, 4, MARGIN, MARGIN + ui.insets().bottom)])
-            .padding_each(0, ui.insets().top, 0, 0)
+            .padding_insets(Insets::new(Sides::RIGHT, MARGIN - ui.theme().widgets.top_bar.padding_x));
+        ui.column([top_bar(ui, Some(Msg::Back), "Screenshot", actions), ui.column([self.stage(ui)]).grow(1).padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: MARGIN, top: 4, right: MARGIN, bottom: MARGIN }))])
             .background(ui.colors().background)
     }
 }

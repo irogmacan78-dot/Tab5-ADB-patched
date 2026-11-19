@@ -17,7 +17,7 @@ use agent_link::protocol::{CAP_INPUT, CAP_MEDIA, SUBTITLE_APP, SUBTITLE_ARTIST};
 use agent_link::PlayState;
 use devkit_gfx::{Color, TextOptions, TextRun};
 use devkit_ui::widgets::{divider, vertical_divider};
-use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Drag, Elide, Element, Icon, Justify, Overlay, Prop, Root, Screen, State, StateStyle, Task, This, Transition, Ui, id};
+use devkit_ui::{Align, Canvas, ColorRole, Component, Cx, Drag, Elide, Element, Icon, Insets, Justify, Overlay, Prop, Root, Screen, Sides, State, StateStyle, Task, This, Transition, Ui, id};
 use idf::executor::{self, Sender};
 use idf::log::error;
 
@@ -426,7 +426,7 @@ impl Component for AdbDashboardScreen {
             ui.column([self.header(ui), middle, self.media(ui)])
         };
         body.gap(GAP)
-            .padding_each(24, ui.insets().top + 4, 24, 24)
+            .padding_insets(ui.edge_padding(Sides::TOP, Insets { left: 24, top: 4, right: 24, bottom: 24 }))
             .background(ui.colors().background)
     }
 }

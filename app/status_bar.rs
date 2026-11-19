@@ -9,7 +9,7 @@ use core::time::Duration;
 use bsp_rs::power::{Battery, Power};
 use devkit_gfx::Color;
 use devkit_net::wifi_manager::State;
-use devkit_ui::{Align, Bars, Component, Cx, Element, This, Ui, id};
+use devkit_ui::{Align, Bars, Component, Cx, Element, Insets, This, Ui, id};
 use idf::executor;
 use idf::log::error;
 
@@ -19,7 +19,7 @@ use crate::{clock, wifi};
 
 const TAG: &CStr = c"status_bar";
 
-pub const STATUS_BAR_HEIGHT: i16 = 52;
+pub const STATUS_BAR_HEIGHT: i16 = 40;
 const UNSET_CLOCK_POLL_SECS: u64 = 5;
 const BATTERY_POLL_SECS: u64 = 15;
 const FAINT_OPACITY: u8 = 80;
@@ -88,7 +88,8 @@ impl Component for StatusBar {
             battery,
         ])
         .height(STATUS_BAR_HEIGHT)
-        .padding_x(24)
+        .padding_insets(Insets { left: 24, top: 12, right: 24, bottom: 0 })
+        .spacing_below(12)
         .gap(14)
         .align(Align::Center)
         .task(move |this| poll(this, power))

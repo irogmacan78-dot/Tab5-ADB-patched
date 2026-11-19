@@ -7,7 +7,7 @@ use alloc::string::String;
 
 use devkit_net::wifi_manager::State as WifiState;
 use devkit_ui::widgets::{button, button_from, divider, modal, modal_actions, modal_message, modal_title, progress_indicator, text_field, top_bar};
-use devkit_ui::{Align, Component, Cx, Element, Elide, Overlay, Root, Screen, Task, TextBuffer, TextInput, This, Ui, id};
+use devkit_ui::{Align, Component, Cx, Element, Elide, Insets, Overlay, Root, Screen, Task, TextBuffer, TextInput, This, Ui, id};
 
 use crate::adb_link;
 use crate::fonts::icon;
@@ -168,8 +168,7 @@ impl Component for PairDeviceScreen {
         } else {
             ui.column([self.info(ui, false), self.form(ui, false)])
         };
-        ui.column([top_bar(ui, Some(Msg::Back), "Pair Device", ui.empty()), body.gap(GAP).padding_each(24, 0, 24, 24).grow(1)])
-            .padding_each(0, ui.insets().top, 0, 0)
+        ui.column([top_bar(ui, Some(Msg::Back), "Pair Device", ui.empty()), body.gap(GAP).padding_insets(Insets { left: 24, top: 0, right: 24, bottom: 24 }).grow(1)])
             .background(ui.colors().background)
             .focusable()
             .id(id!("pair_device"))

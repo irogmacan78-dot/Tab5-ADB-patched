@@ -14,7 +14,7 @@ use core::ffi::CStr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use devkit_ui::widgets::{button, icon_button, menu, menu_item, progress_indicator, table, table_chevron, table_header, table_row, table_section, top_bar};
-use devkit_ui::{Align, Child, CollectionLayout, ColorRole, Component, Cx, Elide, Element, Handle, Icon, Id, Justify, Overlay, Popover, PopoverAlign, Prop, Root, Screen, Sides, SplitRole, State, StateStyle, Task, This, Ui, id};
+use devkit_ui::{Align, Child, CollectionLayout, ColorRole, Component, Cx, Elide, Element, Handle, Icon, Id, Insets, Justify, Overlay, Popover, PopoverAlign, Prop, Root, Screen, Sides, SplitRole, State, StateStyle, Task, This, Ui, id};
 use idf::log::error;
 use idf::sync::Mutex;
 
@@ -259,7 +259,7 @@ impl Storages {
 
 fn header<'a>(ui: &'a Ui<StorageMsg>, title: &'a str, first: bool) -> Element<'a, StorageMsg> {
     let header = table_header(ui, title);
-    if first { header.padding_each(8, FIRST_HEADER_TOP, 8, ui.theme().widgets.unit.gap) } else { header }
+    if first { header.padding_insets(Insets { left: 8, top: FIRST_HEADER_TOP, right: 8, bottom: ui.theme().widgets.unit.gap }) } else { header }
 }
 
 fn storage_id(storage: Storage) -> Id {
@@ -326,7 +326,6 @@ impl Component for Storages {
             sections.push(self.section(ui, &[Storage::Sd]));
         }
         ui.column([top_bar(ui, Some(StorageMsg::Back), "File Manager", ui.empty()), table(ui, sections).grow(1)])
-            .padding_each(0, ui.insets().top, 0, 0)
             .background(ui.colors().background)
     }
 }
@@ -527,16 +526,15 @@ impl Browser {
             let count = self.selected_count();
             let tonal = if ui.split_role() == SplitRole::Detail { &TONAL } else { &BAR_TONAL };
             let toggle = if self.all_selected() { "Deselect All" } else { "Select All" };
-            return ui
+            let actions = ui
                 .row([
-                    ui.text(theme.fonts.title, ui.format(format_args!("{count} selected"))).ellipsis(Elide::End).grow(1),
                     ui.row([ui.text(theme.fonts.caption, toggle)]).style(tonal).height(BAR_BUTTON_HEIGHT).padding_x(20).align(Align::Center).on_tap(Msg::SelectAll).id(id!("select-all")),
                     ui.row([ui.text(theme.fonts.caption, "Done")]).style(theme.widgets.button.primary).height(BAR_BUTTON_HEIGHT).padding_x(28).align(Align::Center).on_tap(Msg::Done).id(id!("done")),
                 ])
-                .height(80)
-                .padding_each(28, 0, 24, 0)
                 .gap(12)
-                .align(Align::Center);
+                .align(Align::Center)
+                .padding_insets(Insets::new(Sides::RIGHT, 24 - theme.widgets.top_bar.padding_x));
+            return top_bar(ui, None, ui.format(format_args!("{count} selected")), actions);
         }
         let back = ui.can_pop().then_some(Msg::Back);
         let more = icon_button(ui, theme.icons.more, Msg::OpenMenu).id(id!("more"));
@@ -565,7 +563,7 @@ impl Browser {
             tool(icons::TRASH, "Delete", Msg::Delete, &DESTRUCTIVE_TONAL, count > 0, id!("delete")),
         ])
         .gap(12)
-        .padding_each(24, 16, 24, 16 + ui.insets().bottom)
+        .padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: 24, top: 16, right: 24, bottom: 16 }))
         .border(ui.colors().divider, 1)
         .border_sides(Sides::TOP)
     }
@@ -596,7 +594,7 @@ impl Browser {
         ])
         .gap(12)
         .align(Align::Center)
-        .padding_each(24, 16, 24, 16 + ui.insets().bottom)
+        .padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: 24, top: 16, right: 24, bottom: 16 }))
         .border(ui.colors().divider, 1)
         .border_sides(Sides::TOP)
     }
@@ -617,7 +615,7 @@ impl Browser {
         ])
         .gap(12)
         .align(Align::Center)
-        .padding_each(24, 16, 24, 16 + ui.insets().bottom)
+        .padding_insets(ui.edge_padding(Sides::BOTTOM, Insets { left: 24, top: 16, right: 24, bottom: 16 }))
         .border(ui.colors().divider, 1)
         .border_sides(Sides::TOP)
     }
@@ -881,15 +879,15 @@ impl Component for Browser {
         } else if let Some(clip) = clipboard.as_ref() {
             self.paste_bar(ui, clip.transfer, clip.items.len(), self.can_paste(clip))
         } else {
-            ui.column([]).height(ui.insets().bottom)
+            ui.column([]).height(ui.edge_padding(Sides::BOTTOM, Insets::default()).bottom)
         };
         ui.column([
-            ui.column([self.header(ui)]).padding_each(0, ui.insets().top, 0, 0).background(bar),
+            self.header(ui).background(bar),
             ui.text(theme.fonts.caption, self.breadcrumb(ui))
                 .foreground(colors::MUTED)
                 .ellipsis(Elide::Start)
                 .height(48)
-                .padding_each(24, 13, 24, 0)
+                .padding_insets(Insets { left: 24, top: 13, right: 24, bottom: 0 })
                 .border(ui.colors().divider, 1)
                 .border_sides(Sides::TOP),
             self.content(ui),

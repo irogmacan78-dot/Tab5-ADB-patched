@@ -16,7 +16,7 @@ use adb::link::Connection;
 use adb::services::PtyOutput;
 use devkit_gfx::{Color, TextOptions, TextRun};
 use devkit_ui::widgets::{icon_button, top_bar};
-use devkit_ui::{Canvas, Component, Cx, Element, Gesture, Gestures, Palette, Phase, Rect, Screen, TextInput, This, Ui, id};
+use devkit_ui::{Canvas, Component, Cx, Element, Gesture, Gestures, Insets, Palette, Phase, Rect, Screen, Sides, TextInput, This, Ui, id};
 use idf::executor::{self, Sender};
 use idf::heap::Caps;
 use idf::log::error;
@@ -505,8 +505,8 @@ impl Component for TerminalScreen {
     }
 
     fn view<'a>(&'a self, ui: &'a Ui<Msg>) -> Element<'a, Msg> {
-        let insets = ui.insets();
-        let toggle = if insets.bottom > 0 { icon_button(ui, icon(icons::KEYBOARD_HIDE), Msg::HideKeyboard) } else { icon_button(ui, icon(icons::KEYBOARD), Msg::ShowKeyboard) };
+        let padding = ui.edge_padding(Sides::BOTTOM, Insets::default());
+        let toggle = if padding.bottom > 0 { icon_button(ui, icon(icons::KEYBOARD_HIDE), Msg::HideKeyboard) } else { icon_button(ui, icon(icons::KEYBOARD), Msg::ShowKeyboard) };
         let term = ui
             .canvas(Self::draw)
             .grow(1)
@@ -517,7 +517,7 @@ impl Component for TerminalScreen {
             .task(|this: This<Self>| blink(this))
             .id(id!("term"));
         ui.column([top_bar(ui, Some(Msg::Back), "Terminal", toggle), term])
-            .padding_each(0, insets.top, 0, insets.bottom)
+            .padding_insets(padding)
             .background(ui.colors().background)
             .focusable()
             .id(id!("terminal"))
