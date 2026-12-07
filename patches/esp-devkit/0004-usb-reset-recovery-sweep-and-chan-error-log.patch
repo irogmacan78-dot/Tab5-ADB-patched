@@ -1,0 +1,133 @@
+From cd0b866d910854f1e0b69d35f758924d584b3f31 Mon Sep 17 00:00:00 2001
+From: irogmacan78-dot <irogmacan78@gmail.com>
+Date: Mon, 7 Dec 2026 15:28:31 +0900
+Subject: [PATCH] usb_host_rs: sweep the post-reset recovery wait, and name the
+ channel error
+
+The 300 ms recovery from the previous commit was measured to be wrong in the
+other direction. On a Galaxy S26+ (Android 17, dwc3 gadget) against an ESP32-P4
+high speed host, two clean boots gave the same result on all three attempts:
+
+    enumeration: bus reset -> high speed
+    enumeration: device descriptor (8): stall
+
+With 30 ms the same read succeeded and returned 12 01 10 02 00 00 00 40, and
+SET_ADDRESS succeeded after it. So the gadget answers in a short window after
+the reset and refuses the request once that window has passed; waiting longer
+does not help it, it loses it.
+
+Rather than guess a single value, sweep it across the three attempts (30, 10,
+100 ms) so one run reports which ones the device answers in. The wait moves
+from a const to an atomic the host sets before each attempt.
+
+Also turn off the second bus reset. Every attempt that did it timed out from
+the first read on, while the attempt without it reached SET_ADDRESS, so it was
+confounding the sweep.
+
+Finally, log the raw channel error. STALL and babble aside, every error
+collapses into Error::Failed, which is what the 18 byte read after SET_ADDRESS
+returns, so the log cannot currently tell a transaction error from a descriptor
+DMA one.
+---
+ libs/usb_host_rs/src/dwc2/mod.rs | 25 ++++++++++++++++++++++---
+ libs/usb_host_rs/src/host.rs     | 23 +++++++++++++++++++++--
+ 2 files changed, 43 insertions(+), 5 deletions(-)
+
+diff --git a/libs/usb_host_rs/src/dwc2/mod.rs b/libs/usb_host_rs/src/dwc2/mod.rs
+index 966c852..f7dbe9f 100644
+--- a/libs/usb_host_rs/src/dwc2/mod.rs
++++ b/libs/usb_host_rs/src/dwc2/mod.rs
+@@ -11,7 +11,7 @@ use alloc::sync::Arc;
+ use alloc::vec::Vec;
+ use core::ffi::{CStr, c_void};
+ use core::ptr;
+-use core::sync::atomic::{AtomicBool, Ordering};
++use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+ use core::time::Duration;
+ 
+ use idf::cache::{self, Flags};
+@@ -58,7 +58,22 @@ const RESET_HOLD: Duration = Duration::from_millis(30);
+ /* 30 ms is plenty by the spec, but a dwc3 gadget re-initialises its own side
+    after a bus reset and takes far longer: on a Galaxy S26+ the request that
+    follows a second reset times out, where the one on a fresh connect does not. */
+-const RESET_RECOVERY: Duration = Duration::from_millis(300);
++/* The recovery wait after a bus reset decides whether a slow gadget answers
++   at all, and the window turned out to be short rather than long. Measured on
++   a Galaxy S26+ (Android 17): at 30 ms the 8 byte descriptor read and
++   SET_ADDRESS both succeed; at 300 ms the same read comes back stalled on
++   every attempt. Settable so one build can sweep it across the attempts. */
++const RESET_RECOVERY_DEFAULT_MS: u32 = 30;
++static RESET_RECOVERY_MS: AtomicU32 = AtomicU32::new(RESET_RECOVERY_DEFAULT_MS);
++
++/// The wait between releasing the bus reset and the first request.
++pub(crate) fn set_reset_recovery_ms(ms: u32) {
++    RESET_RECOVERY_MS.store(ms, Ordering::Relaxed);
++}
++
++fn reset_recovery() -> Duration {
++    Duration::from_millis(u64::from(RESET_RECOVERY_MS.load(Ordering::Relaxed)))
++}
+ const HALT_TIMEOUT: Duration = Duration::from_millis(200);
+ const HALT_POLL: Duration = Duration::from_millis(1);
+ 
+@@ -213,6 +228,10 @@ fn cancel_all(inner: &mut Inner, index: usize, result: Error) {
+ }
+ 
+ fn chan_error(error: ffi::usb_dwc_hal_chan_error_t) -> Error {
++    /* Everything that is not a stall or a babble collapses into Error::Failed,
++       which makes a transaction error indistinguishable from a descriptor DMA
++       one in the log. IDF numbers them XCS_XACT 0, BNA 1, PKT_BBL 2, STALL 3. */
++    warn!(TAG, "channel error {}", error as u32);
+     match error {
+         ffi::usb_dwc_hal_chan_error_t_USB_DWC_HAL_CHAN_ERROR_STALL => Error::Stall,
+         ffi::usb_dwc_hal_chan_error_t_USB_DWC_HAL_CHAN_ERROR_PKT_BBL => Error::Overflow,
+@@ -657,7 +676,7 @@ impl Hcd for Dwc2 {
+         });
+         executor::sleep(RESET_HOLD).await;
+         self.locked(|inner| unsafe { ffi::usb_dwc_hal_port_toggle_reset(&mut inner.hal, false) });
+-        executor::sleep(RESET_RECOVERY).await;
++        executor::sleep(reset_recovery()).await;
+         self.locked(|inner| {
+             inner.resetting = false;
+             if !inner.enabled {
+diff --git a/libs/usb_host_rs/src/host.rs b/libs/usb_host_rs/src/host.rs
+index 6e5e0f6..6ffa3b2 100644
+--- a/libs/usb_host_rs/src/host.rs
++++ b/libs/usb_host_rs/src/host.rs
+@@ -35,6 +35,12 @@ const CONTROL_ATTEMPTS: usize = 3;
+ const CONTROL_RETRY_DELAY: Duration = Duration::from_millis(50);
+ const ENUM_BUFFER_BYTES: usize = 4096;
+ const ENUM_ATTEMPTS: usize = 3;
++/* The recovery wait after a bus reset is the one knob that visibly decides
++   whether this gadget answers, and shorter is better, not longer. Measured on
++   a Galaxy S26+: 30 ms gets through the 8 byte read and SET_ADDRESS, 300 ms is
++   stalled on every attempt. The window is narrow, so sweep it instead of
++   guessing one value. */
++const RESET_RECOVERY_SWEEP_MS: [u32; ENUM_ATTEMPTS] = [30, 10, 100];
+ const STRING_BYTES: u16 = 255;
+ 
+ /// The host task: enumeration runs on it.
+@@ -121,8 +127,21 @@ async fn enumerate() -> Result<Device> {
+         if attempt > 0 {
+             executor::sleep(RETRY_DELAY).await;
+         }
+-        info!(TAG, "enumeration: attempt {}/{}, second reset {}", attempt + 1, ENUM_ATTEMPTS, attempt == 1);
+-        match enumerate_once(attempt == 1).await {
++        /* The second reset was measured to make things worse on this gadget:
++           every attempt that did it timed out from the first read on, while
++           the attempt without it got as far as SET_ADDRESS. Off for now. */
++        let second_reset = false;
++        let recovery = RESET_RECOVERY_SWEEP_MS[attempt];
++        crate::dwc2::set_reset_recovery_ms(recovery);
++        info!(
++            TAG,
++            "enumeration: attempt {}/{}, second reset {}, reset recovery {} ms",
++            attempt + 1,
++            ENUM_ATTEMPTS,
++            second_reset,
++            recovery
++        );
++        match enumerate_once(second_reset).await {
+             Ok(device) => return Ok(device),
+             Err(Error::NoDevice) => return Err(Error::NoDevice),
+             Err(err) => last = err,
