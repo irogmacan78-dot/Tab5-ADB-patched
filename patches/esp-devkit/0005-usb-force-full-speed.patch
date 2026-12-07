@@ -1,0 +1,48 @@
+From 91248ed68b427f7b0e843690e3f18641bc4d54d7 Mon Sep 17 00:00:00 2001
+From: irogmacan78-dot <irogmacan78@gmail.com>
+Date: Mon, 7 Dec 2026 16:24:10 +0900
+Subject: [PATCH] usb_host_rs: hold the port to full speed
+
+Measured on a Galaxy S26+ (Android 17, dwc3 gadget) against an ESP32-P4 host:
+the chirp settles on high speed every time, and then every control transfer
+fails with USB_DWC_HAL_CHAN_ERROR_XCS_XACT. That is the channel reporting that
+its own three hardware retries all came back with a transaction error, so the
+packets are not getting through at 480 Mbps.
+
+54 of 54 transfers across six boots, identical across two different cables and
+across post-reset recovery waits of 10, 30 and 100 ms. Not timing, and not one
+marginal cable. A USB flash drive in the same port enumerates at high speed on
+the first try, but it plugs in directly with no cable in the path.
+
+Full speed drops the line rate to 12 Mbps, which is far more forgiving. ADB
+works at full speed; it is only slower.
+---
+ libs/usb_host_rs/src/dwc2/mod.rs | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/libs/usb_host_rs/src/dwc2/mod.rs b/libs/usb_host_rs/src/dwc2/mod.rs
+index d94049f..37edb01 100644
+--- a/libs/usb_host_rs/src/dwc2/mod.rs
++++ b/libs/usb_host_rs/src/dwc2/mod.rs
+@@ -606,7 +606,20 @@ impl Hcd for Dwc2 {
+             ffi::usb_phy_target_t_USB_PHY_TARGET_INT
+         };
+         phy_config.otg_mode = ffi::usb_otg_mode_t_USB_OTG_MODE_HOST;
+-        phy_config.otg_speed = ffi::usb_phy_speed_t_USB_PHY_SPEED_UNDEFINED;
++        /* Hold the port to full speed. Measured on a Galaxy S26+ against this
++           board: the chirp settles on high speed every time, and then every
++           control transfer fails with USB_DWC_HAL_CHAN_ERROR_XCS_XACT -- the
++           channel's own three hardware retries all come back with a
++           transaction error. 54 of 54 transfers across six boots, identical
++           across two cables and across reset recovery waits of 10, 30 and
++           100 ms, so it is not timing and not one bad cable. A USB flash drive
++           plugged straight into the same port enumerates at high speed first
++           try, but it has no cable in the path.
++
++           Full speed drops the line rate from 480 to 12 Mbps, which is far
++           more forgiving of whatever is marginal here. ADB works at full
++           speed; it is only slower. */
++        phy_config.otg_speed = ffi::usb_phy_speed_t_USB_PHY_SPEED_FULL;
+         let mut phy: ffi::usb_phy_handle_t = ptr::null_mut();
+         let err = unsafe { ffi::usb_new_phy(&phy_config, &mut phy) };
+         if err != 0 {

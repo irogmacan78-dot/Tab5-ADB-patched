@@ -19,6 +19,7 @@ on:
           - diagnostics          # 0001 만 (진단 로그, 동작 변경 없음)
           - diagnostics+timing   # 0001 + 0003 (느린 가젯 대기시간 + 제어 전송 재시도)
           - diagnostics+sweep    # 0001 + 0003 + 0004 (리셋 후 대기 쓸기 + 채널 오류 로그)
+          - fullspeed            # 0001 + 0003 + 0004 + 0005 (풀스피드 강제)
           - none                 # 패치 없이 원본 그대로 (대조군)
       force-image:
         description: 빌드 이미지 다시 만들기
@@ -67,6 +68,7 @@ jobs:
             diagnostics)        files="patches/esp-devkit/0001-*.patch" ;;
             diagnostics+timing) files="patches/esp-devkit/0001-*.patch patches/esp-devkit/0003-*.patch" ;;
             diagnostics+sweep)  files="patches/esp-devkit/0001-*.patch patches/esp-devkit/0003-*.patch patches/esp-devkit/0004-*.patch" ;;
+            fullspeed)          files="patches/esp-devkit/0001-*.patch patches/esp-devkit/0003-*.patch patches/esp-devkit/0004-*.patch patches/esp-devkit/0005-*.patch" ;;
             *) echo "알 수 없는 patch-set: $PATCH_SET" >&2; exit 1 ;;
           esac
           for p in $files; do
