@@ -1,0 +1,66 @@
+From 15d43a66ea45c60abbf3d489083db29e96c4949a Mon Sep 17 00:00:00 2001
+From: tab5 <t@e>
+Date: Mon, 7 Dec 2026 14:27:45 +0900
+Subject: [PATCH] usb_host_rs: log negotiated speed, descriptor(8) and
+ bMaxPacketSize0
+
+Diagnostics only, no behaviour change. Added to find out what a Galaxy S26+
+(dwc3 gadget) actually answers during enumeration on an ESP32-P4 high-speed
+host, where enumeration fails with stall/timed out on every attempt.
+---
+ libs/usb_host_rs/src/host.rs | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/libs/usb_host_rs/src/host.rs b/libs/usb_host_rs/src/host.rs
+index fb398ba..0835307 100644
+--- a/libs/usb_host_rs/src/host.rs
++++ b/libs/usb_host_rs/src/host.rs
+@@ -113,6 +113,7 @@ async fn enumerate() -> Result<Device> {
+         if attempt > 0 {
+             executor::sleep(RETRY_DELAY).await;
+         }
++        info!(TAG, "enumeration: attempt {}/{}, second reset {}", attempt + 1, ENUM_ATTEMPTS, attempt == 1);
+         match enumerate_once(attempt == 1).await {
+             Ok(device) => return Ok(device),
+             Err(Error::NoDevice) => return Err(Error::NoDevice),
+@@ -146,6 +147,15 @@ async fn get_descriptor(pipe: PipeId, buf: Buffer, kind: u8, index: u8, language
+ async fn enumerate_once(second_reset: bool) -> Result<Device> {
+     let hcd = backend();
+     let speed = hcd.reset().await?;
++    info!(
++        TAG,
++        "enumeration: bus reset -> {} speed",
++        match speed {
++            Speed::High => "high",
++            Speed::Full => "full",
++            Speed::Low => "low",
++        }
++    );
+     let ep0 = hcd.pipe_alloc(&PipeConfig {
+         kind: TransferType::Control,
+         endpoint: 0,
+@@ -158,10 +168,24 @@ async fn enumerate_once(second_reset: bool) -> Result<Device> {
+     let buf = Buffer::new(ENUM_BUFFER_BYTES, Caps::DMA | Caps::INTERNAL)?;
+ 
+     let (buf, n) = get_descriptor(*ep0, buf, desc::DEVICE, 0, 0, 8, "device descriptor (8)").await?;
++    info!(
++        TAG,
++        "enumeration: descriptor(8) n {} raw {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x}",
++        n,
++        buf[0],
++        buf[1],
++        buf[2],
++        buf[3],
++        buf[4],
++        buf[5],
++        buf[6],
++        buf[7]
++    );
+     if n < 8 || buf[1] != desc::DEVICE {
+         return Err(Error::InvalidResponse);
+     }
+     let mps0 = u16::from(buf[7]);
++    info!(TAG, "enumeration: bMaxPacketSize0 {mps0}");
+     if second_reset {
+         hcd.reset().await?;
+     }

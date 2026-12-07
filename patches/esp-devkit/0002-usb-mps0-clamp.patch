@@ -1,0 +1,41 @@
+From cac2b55bb0e004395ee51c97ec47315a1d497a71 Mon Sep 17 00:00:00 2001
+From: tab5 <t@e>
+Date: Mon, 7 Dec 2026 14:27:58 +0900
+Subject: [PATCH] usb_host_rs: do not trust bMaxPacketSize0 from the device
+
+A USB 3 gadget reports bMaxPacketSize0 as the exponent 9 (2^9 = 512) per the
+USB 3 spec. Running at high speed on an ESP32-P4 host, a Galaxy S26+ (dwc3)
+answers the first 8-byte device descriptor and SET_ADDRESS, then every later
+control transfer fails -- consistent with the control pipe being left at a
+9 byte max packet. Force 64 at high speed and reject sizes USB 2.0 does not
+allow.
+---
+ libs/usb_host_rs/src/host.rs | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/libs/usb_host_rs/src/host.rs b/libs/usb_host_rs/src/host.rs
+index 0835307..b2c64c4 100644
+--- a/libs/usb_host_rs/src/host.rs
++++ b/libs/usb_host_rs/src/host.rs
+@@ -186,6 +186,21 @@ async fn enumerate_once(second_reset: bool) -> Result<Device> {
+     }
+     let mps0 = u16::from(buf[7]);
+     info!(TAG, "enumeration: bMaxPacketSize0 {mps0}");
++    /* A USB 3 device reports bMaxPacketSize0 as the exponent 9 (2^9 = 512), which
++       is not a legal control max packet size for a device running at high speed.
++       Taking it as the size leaves the control pipe at 9 bytes and every later
++       transfer breaks. Keep only what USB 2.0 allows, and 64 at high speed. */
++    let mps0 = if speed == Speed::High {
++        if mps0 != 64 {
++            warn!(TAG, "enumeration: bMaxPacketSize0 {mps0} at high speed, using 64");
++        }
++        64
++    } else if matches!(mps0, 8 | 16 | 32 | 64) {
++        mps0
++    } else {
++        warn!(TAG, "enumeration: bMaxPacketSize0 {mps0} invalid, using 64");
++        64
++    };
+     if second_reset {
+         hcd.reset().await?;
+     }
