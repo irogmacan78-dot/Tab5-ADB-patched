@@ -1,0 +1,115 @@
+From 68a3006d90c1a23d8db00954fc5ededd4659358c Mon Sep 17 00:00:00 2001
+From: tab5 <t@e>
+Date: Mon, 7 Dec 2026 15:07:24 +0900
+Subject: [PATCH] usb_host_rs: give a slow gadget time, and retry a failed
+ control transfer
+
+Measured on a Galaxy S26+ (dwc3) against an ESP32-P4 high speed host with the
+diagnostics patch applied:
+
+  attempt 1/3, second reset false
+  bus reset -> high speed
+  descriptor(8) n 8 raw 12 01 10 02 00 00 00 40
+  bMaxPacketSize0 64
+  device descriptor: failed        <- 20 ms after the line above
+  attempt 2/3, second reset true
+  bus reset -> high speed
+  device descriptor (8): timed out
+  attempt 3/3 ... timed out
+
+The device is an ordinary USB 2.10 high speed device and answers the first
+descriptor read correctly. SET_ADDRESS succeeds. The read that follows it
+fails with a transaction error, and every request after a further bus reset
+times out, so the gadget needs far longer to come back than the spec minimum.
+
+- SET_ADDRESS_RECOVERY 10 ms -> 200 ms
+- RESET_RECOVERY 30 ms -> 300 ms
+- retry a control transfer that returned a recoverable error, three times,
+  rather than throwing the whole enumeration away. A stall is passed through,
+  and a timeout still gives up because the buffer may still be in flight.
+---
+ libs/usb_host_rs/src/dwc2/mod.rs |  5 +++-
+ libs/usb_host_rs/src/host.rs     | 45 +++++++++++++++++++++++++-------
+ 2 files changed, 39 insertions(+), 11 deletions(-)
+
+diff --git a/libs/usb_host_rs/src/dwc2/mod.rs b/libs/usb_host_rs/src/dwc2/mod.rs
+index 9c2bb78..966c852 100644
+--- a/libs/usb_host_rs/src/dwc2/mod.rs
++++ b/libs/usb_host_rs/src/dwc2/mod.rs
+@@ -55,7 +55,10 @@ const CHAN_FLAG_HALT_REQUESTED: u32 = 1 << 1;
+ const INIT_DELAY: Duration = Duration::from_millis(30);
+ const DEBOUNCE: Duration = Duration::from_millis(250);
+ const RESET_HOLD: Duration = Duration::from_millis(30);
+-const RESET_RECOVERY: Duration = Duration::from_millis(30);
++/* 30 ms is plenty by the spec, but a dwc3 gadget re-initialises its own side
++   after a bus reset and takes far longer: on a Galaxy S26+ the request that
++   follows a second reset times out, where the one on a fresh connect does not. */
++const RESET_RECOVERY: Duration = Duration::from_millis(300);
+ const HALT_TIMEOUT: Duration = Duration::from_millis(200);
+ const HALT_POLL: Duration = Duration::from_millis(1);
+ 
+diff --git a/libs/usb_host_rs/src/host.rs b/libs/usb_host_rs/src/host.rs
+index 0835307..6e5e0f6 100644
+--- a/libs/usb_host_rs/src/host.rs
++++ b/libs/usb_host_rs/src/host.rs
+@@ -23,8 +23,16 @@ use crate::{Buffer, Device, Error, Result, Setup, Speed};
+ const TAG: &CStr = c"usb_host";
+ 
+ const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
+-const SET_ADDRESS_RECOVERY: Duration = Duration::from_millis(10);
++/* The USB 2.0 spec allows 2 ms after SET_ADDRESS, but a Samsung dwc3 gadget
++   answers its first request at the new address with a transaction error for
++   much longer than that. Measured on a Galaxy S26+: the 8 byte descriptor and
++   SET_ADDRESS both succeed, then the 18 byte read fails 10 ms later. */
++const SET_ADDRESS_RECOVERY: Duration = Duration::from_millis(200);
+ const RETRY_DELAY: Duration = Duration::from_millis(100);
++/// A control transfer that came back with a recoverable error is worth retrying
++/// before the whole enumeration restarts.
++const CONTROL_ATTEMPTS: usize = 3;
++const CONTROL_RETRY_DELAY: Duration = Duration::from_millis(50);
+ const ENUM_BUFFER_BYTES: usize = 4096;
+ const ENUM_ATTEMPTS: usize = 3;
+ const STRING_BYTES: u16 = 255;
+@@ -125,16 +133,33 @@ async fn enumerate() -> Result<Device> {
+ 
+ async fn control(pipe: PipeId, setup: Setup, buf: Buffer, stage: &str) -> Result<(Buffer, usize)> {
+     let len = usize::from(setup.length);
+-    let request = Request::new(Some(setup), 0, buf, 0, len, false);
+-    let result = match executor::timeout(CONTROL_TIMEOUT, hcd::run(pipe, request)).await {
+-        Ok((buf, Ok(n))) => Ok((buf, n)),
+-        Ok((_, Err(err))) => Err(err),
+-        Err(_) => Err(Error::TimedOut),
+-    };
+-    if let Err(err) = result {
+-        warn!(TAG, "enumeration: {stage}: {err}");
++    let mut buf = buf;
++    for attempt in 0..CONTROL_ATTEMPTS {
++        if attempt > 0 {
++            executor::sleep(CONTROL_RETRY_DELAY).await;
++        }
++        let request = Request::new(Some(setup), 0, buf, 0, len, false);
++        match executor::timeout(CONTROL_TIMEOUT, hcd::run(pipe, request)).await {
++            Ok((buf, Ok(n))) => return Ok((buf, n)),
++            Ok((returned, Err(err))) => {
++                warn!(TAG, "enumeration: {stage}: {err} (try {}/{})", attempt + 1, CONTROL_ATTEMPTS);
++                /* A stall is the device's answer, not a glitch, and the caller
++                   handles it. Anything else here is a transaction error worth
++                   another go on the same buffer, which came back unused. */
++                if err == Error::Stall {
++                    return Err(err);
++                }
++                buf = returned;
++            }
++            /* On a timeout the transfer may still own the buffer, so it cannot
++               be handed to another request. Give up as before. */
++            Err(_) => {
++                warn!(TAG, "enumeration: {stage}: timed out");
++                return Err(Error::TimedOut);
++            }
++        }
+     }
+-    result
++    Err(Error::Failed)
+ }
+ 
+ async fn get_descriptor(pipe: PipeId, buf: Buffer, kind: u8, index: u8, language: u16, length: u16, stage: &str) -> Result<(Buffer, usize)> {

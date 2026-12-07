@@ -17,7 +17,7 @@ on:
         default: diagnostics
         options:
           - diagnostics          # 0001 만 (진단 로그, 동작 변경 없음)
-          - diagnostics+fix      # 0001 + 0002 (bMaxPacketSize0 보정까지)
+          - diagnostics+timing   # 0001 + 0003 (느린 가젯 대기시간 + 제어 전송 재시도)
           - none                 # 패치 없이 원본 그대로 (대조군)
       force-image:
         description: 빌드 이미지 다시 만들기
@@ -63,8 +63,8 @@ jobs:
           set -euo pipefail
           case "$PATCH_SET" in
             none) echo "패치 없음"; exit 0 ;;
-            diagnostics)     files="patches/esp-devkit/0001-*.patch" ;;
-            diagnostics+fix) files="patches/esp-devkit/0001-*.patch patches/esp-devkit/0002-*.patch" ;;
+            diagnostics)        files="patches/esp-devkit/0001-*.patch" ;;
+            diagnostics+timing) files="patches/esp-devkit/0001-*.patch patches/esp-devkit/0003-*.patch" ;;
             *) echo "알 수 없는 patch-set: $PATCH_SET" >&2; exit 1 ;;
           esac
           for p in $files; do
