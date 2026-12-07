@@ -1,4 +1,4 @@
-From cd0b866d910854f1e0b69d35f758924d584b3f31 Mon Sep 17 00:00:00 2001
+From 722e6b41b6ad1532c341feb3c86729fae8de9827 Mon Sep 17 00:00:00 2001
 From: irogmacan78-dot <irogmacan78@gmail.com>
 Date: Mon, 7 Dec 2026 15:28:31 +0900
 Subject: [PATCH] usb_host_rs: sweep the post-reset recovery wait, and name the
@@ -24,17 +24,18 @@ Also turn off the second bus reset. Every attempt that did it timed out from
 the first read on, while the attempt without it reached SET_ADDRESS, so it was
 confounding the sweep.
 
-Finally, log the raw channel error. STALL and babble aside, every error
+Finally, report the raw channel error. STALL and babble aside, every error
 collapses into Error::Failed, which is what the 18 byte read after SET_ADDRESS
 returns, so the log cannot currently tell a transaction error from a descriptor
-DMA one.
+DMA one. chan_error() runs in the interrupt handler and must not log, so it
+stores the raw value and control() reports it from the host task.
 ---
- libs/usb_host_rs/src/dwc2/mod.rs | 25 ++++++++++++++++++++++---
- libs/usb_host_rs/src/host.rs     | 23 +++++++++++++++++++++--
- 2 files changed, 43 insertions(+), 5 deletions(-)
+ libs/usb_host_rs/src/dwc2/mod.rs | 34 +++++++++++++++++++++++++++++---
+ libs/usb_host_rs/src/host.rs     | 31 ++++++++++++++++++++++++++---
+ 2 files changed, 59 insertions(+), 6 deletions(-)
 
 diff --git a/libs/usb_host_rs/src/dwc2/mod.rs b/libs/usb_host_rs/src/dwc2/mod.rs
-index 966c852..f7dbe9f 100644
+index 966c852..d94049f 100644
 --- a/libs/usb_host_rs/src/dwc2/mod.rs
 +++ b/libs/usb_host_rs/src/dwc2/mod.rs
 @@ -11,7 +11,7 @@ use alloc::sync::Arc;
@@ -70,18 +71,28 @@ index 966c852..f7dbe9f 100644
  const HALT_TIMEOUT: Duration = Duration::from_millis(200);
  const HALT_POLL: Duration = Duration::from_millis(1);
  
-@@ -213,6 +228,10 @@ fn cancel_all(inner: &mut Inner, index: usize, result: Error) {
+@@ -212,7 +227,20 @@ fn cancel_all(inner: &mut Inner, index: usize, result: Error) {
+     }
  }
  
++/* Everything that is not a stall or a babble collapses into Error::Failed,
++   which makes a transaction error indistinguishable from a descriptor DMA one
++   in the log. IDF numbers them XCS_XACT 0, BNA 1, PKT_BBL 2, STALL 3. Keep the
++   raw value for whoever reports the error: this runs in the interrupt handler,
++   which must not log. */
++static LAST_CHAN_ERROR: AtomicU32 = AtomicU32::new(u32::MAX);
++
++/// The raw controller error behind the last failed transfer, or `u32::MAX`.
++pub(crate) fn last_chan_error() -> u32 {
++    LAST_CHAN_ERROR.load(Ordering::Relaxed)
++}
++
  fn chan_error(error: ffi::usb_dwc_hal_chan_error_t) -> Error {
-+    /* Everything that is not a stall or a babble collapses into Error::Failed,
-+       which makes a transaction error indistinguishable from a descriptor DMA
-+       one in the log. IDF numbers them XCS_XACT 0, BNA 1, PKT_BBL 2, STALL 3. */
-+    warn!(TAG, "channel error {}", error as u32);
++    LAST_CHAN_ERROR.store(error as u32, Ordering::Relaxed);
      match error {
          ffi::usb_dwc_hal_chan_error_t_USB_DWC_HAL_CHAN_ERROR_STALL => Error::Stall,
          ffi::usb_dwc_hal_chan_error_t_USB_DWC_HAL_CHAN_ERROR_PKT_BBL => Error::Overflow,
-@@ -657,7 +676,7 @@ impl Hcd for Dwc2 {
+@@ -657,7 +685,7 @@ impl Hcd for Dwc2 {
          });
          executor::sleep(RESET_HOLD).await;
          self.locked(|inner| unsafe { ffi::usb_dwc_hal_port_toggle_reset(&mut inner.hal, false) });
@@ -91,7 +102,7 @@ index 966c852..f7dbe9f 100644
              inner.resetting = false;
              if !inner.enabled {
 diff --git a/libs/usb_host_rs/src/host.rs b/libs/usb_host_rs/src/host.rs
-index 6e5e0f6..6ffa3b2 100644
+index 6e5e0f6..a1ca5d8 100644
 --- a/libs/usb_host_rs/src/host.rs
 +++ b/libs/usb_host_rs/src/host.rs
 @@ -35,6 +35,12 @@ const CONTROL_ATTEMPTS: usize = 3;
@@ -131,3 +142,18 @@ index 6e5e0f6..6ffa3b2 100644
              Ok(device) => return Ok(device),
              Err(Error::NoDevice) => return Err(Error::NoDevice),
              Err(err) => last = err,
+@@ -142,7 +161,13 @@ async fn control(pipe: PipeId, setup: Setup, buf: Buffer, stage: &str) -> Result
+         match executor::timeout(CONTROL_TIMEOUT, hcd::run(pipe, request)).await {
+             Ok((buf, Ok(n))) => return Ok((buf, n)),
+             Ok((returned, Err(err))) => {
+-                warn!(TAG, "enumeration: {stage}: {err} (try {}/{})", attempt + 1, CONTROL_ATTEMPTS);
++                warn!(
++                    TAG,
++                    "enumeration: {stage}: {err} (try {}/{}, channel error {})",
++                    attempt + 1,
++                    CONTROL_ATTEMPTS,
++                    crate::dwc2::last_chan_error()
++                );
+                 /* A stall is the device's answer, not a glitch, and the caller
+                    handles it. Anything else here is a transaction error worth
+                    another go on the same buffer, which came back unused. */
