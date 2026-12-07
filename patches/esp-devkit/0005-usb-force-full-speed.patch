@@ -1,7 +1,7 @@
-From 91248ed68b427f7b0e843690e3f18641bc4d54d7 Mon Sep 17 00:00:00 2001
+From 88e08ffb615e0dbe2ce6f107ad9bd79f612ebc05 Mon Sep 17 00:00:00 2001
 From: irogmacan78-dot <irogmacan78@gmail.com>
 Date: Mon, 7 Dec 2026 16:24:10 +0900
-Subject: [PATCH] usb_host_rs: hold the port to full speed
+Subject: [PATCH] usb_host_rs: hold the host to full speed with HCFG.FSLSSupp
 
 Measured on a Galaxy S26+ (Android 17, dwc3 gadget) against an ESP32-P4 host:
 the chirp settles on high speed every time, and then every control transfer
@@ -10,39 +10,54 @@ its own three hardware retries all came back with a transaction error, so the
 packets are not getting through at 480 Mbps.
 
 54 of 54 transfers across six boots, identical across two different cables and
-across post-reset recovery waits of 10, 30 and 100 ms. Not timing, and not one
+across post-reset recovery waits of 10, 30 and 100 ms. Neither timing nor one
 marginal cable. A USB flash drive in the same port enumerates at high speed on
 the first try, but it plugs in directly with no cable in the path.
 
-Full speed drops the line rate to 12 Mbps, which is far more forgiving. ADB
-works at full speed; it is only slower.
+Setting usb_phy_config_t::otg_speed to USB_PHY_SPEED_FULL does not do this: it
+is ignored in host mode on the P4's UTMI PHY, and the port still came up at
+high speed on six boots. The host controller's own FS/LS-only bit is what
+holds the speed, so set HCFG.FSLSSupp after hal init instead.
+
+Full speed is 12 Mbps instead of 480, far more forgiving of whatever is
+marginal here. ADB works at full speed; it is only slower.
 ---
- libs/usb_host_rs/src/dwc2/mod.rs | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
+ libs/usb_host_rs/src/dwc2/mod.rs | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
 diff --git a/libs/usb_host_rs/src/dwc2/mod.rs b/libs/usb_host_rs/src/dwc2/mod.rs
-index d94049f..37edb01 100644
+index d94049f..6594975 100644
 --- a/libs/usb_host_rs/src/dwc2/mod.rs
 +++ b/libs/usb_host_rs/src/dwc2/mod.rs
-@@ -606,7 +606,20 @@ impl Hcd for Dwc2 {
+@@ -606,6 +606,9 @@ impl Hcd for Dwc2 {
              ffi::usb_phy_target_t_USB_PHY_TARGET_INT
          };
          phy_config.otg_mode = ffi::usb_otg_mode_t_USB_OTG_MODE_HOST;
--        phy_config.otg_speed = ffi::usb_phy_speed_t_USB_PHY_SPEED_UNDEFINED;
-+        /* Hold the port to full speed. Measured on a Galaxy S26+ against this
++        /* USB_PHY_SPEED_FULL here is ignored in host mode on the P4's UTMI PHY:
++           with it set, the port still came up at high speed on six boots. The
++           host's own FS/LS-only bit below is what actually holds the speed. */
+         phy_config.otg_speed = ffi::usb_phy_speed_t_USB_PHY_SPEED_UNDEFINED;
+         let mut phy: ffi::usb_phy_handle_t = ptr::null_mut();
+         let err = unsafe { ffi::usb_new_phy(&phy_config, &mut phy) };
+@@ -616,6 +619,21 @@ impl Hcd for Dwc2 {
+ 
+         let mut hal: ffi::usb_dwc_hal_context_t = unsafe { core::mem::zeroed() };
+         unsafe { ffi::usb_dwc_hal_init(&mut hal, PORT) };
++        /* Hold the host to full speed. Measured on a Galaxy S26+ against this
 +           board: the chirp settles on high speed every time, and then every
 +           control transfer fails with USB_DWC_HAL_CHAN_ERROR_XCS_XACT -- the
 +           channel's own three hardware retries all come back with a
 +           transaction error. 54 of 54 transfers across six boots, identical
-+           across two cables and across reset recovery waits of 10, 30 and
-+           100 ms, so it is not timing and not one bad cable. A USB flash drive
-+           plugged straight into the same port enumerates at high speed first
-+           try, but it has no cable in the path.
++           across two cables and across post-reset recovery waits of 10, 30 and
++           100 ms, so it is neither timing nor one marginal cable. A USB flash
++           drive in the same port enumerates at high speed on the first try,
++           but it plugs in directly with no cable in the path.
 +
-+           Full speed drops the line rate from 480 to 12 Mbps, which is far
-+           more forgiving of whatever is marginal here. ADB works at full
-+           speed; it is only slower. */
-+        phy_config.otg_speed = ffi::usb_phy_speed_t_USB_PHY_SPEED_FULL;
-         let mut phy: ffi::usb_phy_handle_t = ptr::null_mut();
-         let err = unsafe { ffi::usb_new_phy(&phy_config, &mut phy) };
-         if err != 0 {
++           FSLSSupp makes the host skip the chirp, so the device settles at
++           full speed: 12 Mbps instead of 480, which is far more forgiving of
++           whatever is marginal here. ADB works at full speed; it is only
++           slower. */
++        unsafe { ffi::usb_dwc_ll_hcfg_set_fsls_supp_only(hal.dev) };
+         let channels = hal.constant_config.chan_num_total as usize;
+         let handles: Box<[*mut ffi::usb_dwc_hal_chan_t]> = (0..channels).map(|_| ptr::null_mut()).collect();
+         hal.channels.hdls = Box::leak(handles).as_mut_ptr();
