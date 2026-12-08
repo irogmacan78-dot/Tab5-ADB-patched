@@ -10,6 +10,7 @@
   #result{font-size:18px;font-weight:bold}
 </style>
 <h2>Tab5 ADB 키 백업</h2>
+<p><small>v2 (WebUSB)</small></p>
 <p>플래시의 0x11000 부터 24KB 만 다룹니다. 파일은 이 폰에만 저장되고 어디로도 보내지 않습니다.
 Wi-Fi 정보가 들어 있을 수 있으니 공유하지 마세요.</p>
 <button id="backup">1. 백업 (읽기만)</button>
@@ -27,9 +28,70 @@ const say = s => { $('result').textContent = s; log(s); };
 const terminal = { clean(){}, writeLine: log, write(){} };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+// 안드로이드 Chrome 의 Web Serial 은 Tab5 를 못 잡아서, WebUSB 위에 CDC-ACM 직렬 포트를 흉내 낸다
+class UsbJtagPort {
+  constructor(dev) { this.dev = dev; this.dtr = false; this.rts = false; this.readable = null; this.writable = null; }
+  getInfo() { return { usbVendorId: this.dev.vendorId, usbProductId: this.dev.productId }; }
+  async open() {
+    const d = this.dev;
+    await d.open();
+    if (!d.configuration) await d.selectConfiguration(1);
+    const find = cls => d.configuration.interfaces.find(i => i.alternates[0].interfaceClass === cls);
+    const comm = find(0x02), data = find(0x0a);
+    if (!comm || !data) throw new Error('CDC 인터페이스가 없습니다');
+    this.comm = comm.interfaceNumber; this.data = data.interfaceNumber;
+    await d.claimInterface(this.comm);
+    await d.claimInterface(this.data);
+    const ep = dir => data.alternates[0].endpoints.find(e => e.type === 'bulk' && e.direction === dir).endpointNumber;
+    const epIn = ep('in'), epOut = ep('out');
+    await this.setSignals({ dataTerminalReady: false, requestToSend: false });
+    let alive = true; this.stop = () => { alive = false; };
+    this.readable = new ReadableStream({
+      pull: async c => {
+        while (alive) {
+          try {
+            const r = await d.transferIn(epIn, 64);
+            if (r.status === 'stall') { await d.clearHalt('in', epIn); continue; }
+            if (r.data && r.data.byteLength) { c.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); return; }
+          } catch (e) { if (alive) c.error(e); return; }
+        }
+      },
+      cancel: () => { alive = false; },
+    });
+    this.writable = new WritableStream({
+      write: async chunk => {
+        const r = await d.transferOut(epOut, chunk);
+        if (r.status !== 'ok') throw new Error('USB 쓰기 실패: ' + r.status);
+      },
+    });
+  }
+  async setSignals(sig) {
+    if (sig.dataTerminalReady !== undefined) this.dtr = sig.dataTerminalReady;
+    if (sig.requestToSend !== undefined) this.rts = sig.requestToSend;
+    await this.dev.controlTransferOut({ requestType: 'class', recipient: 'interface',
+      request: 0x22, value: (this.dtr ? 1 : 0) | (this.rts ? 2 : 0), index: this.comm });
+  }
+  async close() {
+    if (this.stop) this.stop();
+    this.readable = null; this.writable = null;
+    if (this.dev.opened) await this.dev.close();
+  }
+}
+
+async function pickPort() {
+  if (/Android/.test(navigator.userAgent) || !('serial' in navigator)) {
+    if (!navigator.usb) throw new Error('이 브라우저에는 WebUSB 가 없습니다. Chrome 으로 여세요');
+    const dev = await navigator.usb.requestDevice({ filters: [] });
+    const id = n => n.toString(16).padStart(4, '0');
+    log('선택한 장치: ' + (dev.productName || '이름 없음') + ' ' + id(dev.vendorId) + ':' + id(dev.productId));
+    if (dev.vendorId !== 0x303a) throw new Error('Tab5 가 아닙니다 (303a 로 시작해야 함)');
+    return new UsbJtagPort(dev);
+  }
+  return navigator.serial.requestPort();
+}
+
 async function withChip(work) {
-  if (!('serial' in navigator)) throw new Error('이 브라우저에는 Web Serial 이 없습니다 (안드로이드 Chrome 148 이상 필요)');
-  const port = await navigator.serial.requestPort();
+  const port = await pickPort();
   const { ESPLoader, Transport } = await import('https://unpkg.com/esptool-js@0.7.1/bundle.js');
   const transport = new Transport(port, false);
   try {
