@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tab5 펌웨어 설치</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:16px;max-width:560px}
+  button,input{font-size:18px;padding:14px;width:100%;margin:6px 0;box-sizing:border-box}
+  pre{background:#111;color:#ddd;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all}
+  #result{font-size:18px;font-weight:bold}
+</style>
+<h2>내 Tab5 펌웨어 설치</h2>
+<p><small>v0.1.0 — 처음 한 번만 케이블로 설치합니다. 이후에는 Wi-Fi 로 업데이트합니다.</small></p>
+<p>Tab5-ADB 키 영역(0x11000)은 쓰지 않습니다.</p>
+<button id="install">설치</button>
+<p id="result"></p>
+<pre id="log"></pre>
+<script type="module">
+const ADDR = 0x11000, SIZE = 0x6000;
+const $ = id => document.getElementById(id);
+const log = s => { $('log').textContent += s + '\n'; };
+const say = s => { $('result').textContent = s; log(s); };
+const terminal = { clean(){}, writeLine: log, write(){} };
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// 안드로이드 Chrome 의 Web Serial 은 Tab5 를 못 잡아서, WebUSB 위에 CDC-ACM 직렬 포트를 흉내 낸다
+class UsbJtagPort {
+  constructor(dev) { this.dev = dev; this.dtr = false; this.rts = false; this.readable = null; this.writable = null; }
+  getInfo() { return { usbVendorId: this.dev.vendorId, usbProductId: this.dev.productId }; }
+  async open() {
+    const d = this.dev;
+    await d.open();
+    if (!d.configuration) await d.selectConfiguration(1);
+    const find = cls => d.configuration.interfaces.find(i => i.alternates[0].interfaceClass === cls);
+    const comm = find(0x02), data = find(0x0a);
+    if (!comm || !data) throw new Error('CDC 인터페이스가 없습니다');
+    this.comm = comm.interfaceNumber; this.data = data.interfaceNumber;
+    await d.claimInterface(this.comm);
+    await d.claimInterface(this.data);
+    const ep = dir => data.alternates[0].endpoints.find(e => e.type === 'bulk' && e.direction === dir).endpointNumber;
+    const epIn = ep('in'), epOut = ep('out');
+    await this.setSignals({ dataTerminalReady: false, requestToSend: false });
+    let alive = true; this.stop = () => { alive = false; };
+    this.readable = new ReadableStream({
+      pull: async c => {
+        while (alive) {
+          try {
+            const r = await d.transferIn(epIn, 64);
+            if (r.status === 'stall') { await d.clearHalt('in', epIn); continue; }
+            if (r.data && r.data.byteLength) { c.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); return; }
+          } catch (e) { if (alive) c.error(e); return; }
+        }
+      },
+      cancel: () => { alive = false; },
+    });
+    this.writable = new WritableStream({
+      write: async chunk => {
+        const r = await d.transferOut(epOut, chunk);
+        if (r.status !== 'ok') throw new Error('USB 쓰기 실패: ' + r.status);
+      },
+    });
+  }
+  async setSignals(sig) {
+    if (sig.dataTerminalReady !== undefined) this.dtr = sig.dataTerminalReady;
+    if (sig.requestToSend !== undefined) this.rts = sig.requestToSend;
+    await this.dev.controlTransferOut({ requestType: 'class', recipient: 'interface',
+      request: 0x22, value: (this.dtr ? 1 : 0) | (this.rts ? 2 : 0), index: this.comm });
+  }
+  async close() {
+    if (this.stop) this.stop();
+    this.readable = null; this.writable = null;
+    if (this.dev.opened) await this.dev.close();
+  }
+}
+
+async function pickPort() {
+  if (/Android/.test(navigator.userAgent) || !('serial' in navigator)) {
+    if (!navigator.usb) throw new Error('이 브라우저에는 WebUSB 가 없습니다. Chrome 으로 여세요');
+    const dev = await navigator.usb.requestDevice({ filters: [] });
+    const id = n => n.toString(16).padStart(4, '0');
+    log('선택한 장치: ' + (dev.productName || '이름 없음') + ' ' + id(dev.vendorId) + ':' + id(dev.productId));
+    if (dev.vendorId !== 0x303a) throw new Error('Tab5 가 아닙니다 (303a 로 시작해야 함)');
+    return new UsbJtagPort(dev);
+  }
+  return navigator.serial.requestPort();
+}
+
+async function withChip(work) {
+  const port = await pickPort();
+  const { ESPLoader, Transport } = await import('https://unpkg.com/esptool-js@0.7.1/bundle.js');
+  const transport = new Transport(port, false);
+  try {
+    const loader = new ESPLoader({ transport, baudrate: 115200, terminal });
+    const chip = await loader.main();
+    if (!chip.includes('ESP32-P4')) throw new Error('ESP32-P4 가 아닙니다: ' + chip);
+    await work(loader, transport);
+    await loader.after('hard_reset');
+  } finally {
+    await transport.disconnect().catch(() => {});
+  }
+}
+
+const PARTS = [['bootloader.bin', 0x2000], ['partition-table.bin', 0x8000], ['ota_data_initial.bin', 0x20000], ['tab5own.bin', 0x30000]];
+
+$('install').onclick = async e => {
+  e.target.disabled = true; $('log').textContent = ''; say('진행 중…');
+  try {
+    await withChip(async loader => {
+      const fileArray = [];
+      for (const [name, address] of PARTS) {
+        const r = await fetch(name, { cache: 'no-store' });
+        if (!r.ok) throw new Error(name + ' 를 받지 못했습니다');
+        fileArray.push({ data: new Uint8Array(await r.arrayBuffer()), address });
+      }
+      const before = await loader.flashMd5sum(ADDR, SIZE);
+      let shown = '';
+      await loader.writeFlash({ fileArray, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: false, compress: true,
+        reportProgress: (i, w, t) => { const p = PARTS[i][0] + ' ' + Math.floor(w * 10 / t) * 10 + '%'; if (p !== shown) { shown = p; say(p); } } });
+      const after = await loader.flashMd5sum(ADDR, SIZE);
+      log(before === after ? '키 영역 변화 없음' : '주의: 키 영역이 바뀌었습니다');
+    });
+    say('설치 완료. Tab5 화면을 보세요');
+  } catch (err) { say('실패: ' + err.message); }
+  e.target.disabled = false;
+};
+</script>
+</html>
