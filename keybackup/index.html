@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tab5 키 백업</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:16px;max-width:560px}
+  button,input{font-size:18px;padding:14px;width:100%;margin:6px 0;box-sizing:border-box}
+  pre{background:#111;color:#ddd;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all}
+  #result{font-size:18px;font-weight:bold}
+</style>
+<h2>Tab5 ADB 키 백업</h2>
+<p>플래시의 0x11000 부터 24KB 만 다룹니다. 파일은 이 폰에만 저장되고 어디로도 보내지 않습니다.
+Wi-Fi 정보가 들어 있을 수 있으니 공유하지 마세요.</p>
+<button id="backup">1. 백업 (읽기만)</button>
+<hr>
+<p>복원 (Tab5-ADB 로 돌아올 때만)</p>
+<input type="file" id="file" accept=".bin">
+<button id="restore">백업 파일을 Tab5 에 되쓰기</button>
+<p id="result"></p>
+<pre id="log"></pre>
+<script type="module">
+const ADDR = 0x11000, SIZE = 0x6000;
+const $ = id => document.getElementById(id);
+const log = s => { $('log').textContent += s + '\n'; };
+const say = s => { $('result').textContent = s; log(s); };
+const terminal = { clean(){}, writeLine: log, write(){} };
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+async function withChip(work) {
+  if (!('serial' in navigator)) throw new Error('이 브라우저에는 Web Serial 이 없습니다 (안드로이드 Chrome 148 이상 필요)');
+  const port = await navigator.serial.requestPort();
+  const { ESPLoader, Transport } = await import('https://unpkg.com/esptool-js@0.7.1/bundle.js');
+  const transport = new Transport(port, false);
+  try {
+    const loader = new ESPLoader({ transport, baudrate: 115200, terminal });
+    const chip = await loader.main();
+    if (!chip.includes('ESP32-P4')) throw new Error('ESP32-P4 가 아닙니다: ' + chip);
+    await work(loader, transport);
+    await loader.after('hard_reset');
+  } finally {
+    await transport.disconnect().catch(() => {});
+  }
+}
+
+// 읽은 뒤 스텁이 보내는 16바이트 MD5 를 받아 칩이 계산한 MD5 와 맞춘다
+async function readOnce(loader, transport) {
+  const data = await loader.readFlash(ADDR, SIZE);
+  const digest = await transport.read(3000);
+  const hex = [...digest].map(x => x.toString(16).padStart(2, '0')).join('');
+  const chipMd5 = await loader.flashMd5sum(ADDR, SIZE);
+  if (hex !== chipMd5) throw new Error('MD5 불일치');
+  return data.slice(0, SIZE);
+}
+
+async function run(button, fn) {
+  button.disabled = true; $('log').textContent = ''; say('진행 중…');
+  try { await fn(); } catch (e) { say('실패: ' + e.message); }
+  button.disabled = false;
+}
+
+$('backup').onclick = e => run(e.target, () => withChip(async (loader, transport) => {
+  const a = await readOnce(loader, transport);
+  const b = await readOnce(loader, transport);
+  if (!same(a, b)) throw new Error('두 번 읽은 값이 다릅니다. 저장하지 않았습니다');
+  if (a.every(v => v === 0xFF)) throw new Error('영역이 비어 있습니다 (키 없음). 저장하지 않았습니다');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([a]));
+  link.download = 'tab5-adb-nvs.bin';
+  link.click();
+  say('성공: tab5-adb-nvs.bin (' + a.length + ' 바이트) 저장');
+}));
+
+$('restore').onclick = e => run(e.target, async () => {
+  const f = $('file').files[0];
+  if (!f) throw new Error('파일을 먼저 고르세요');
+  const data = new Uint8Array(await f.arrayBuffer());
+  if (data.length !== SIZE || data.every(v => v === 0xFF)) throw new Error('백업 파일이 아닙니다 (24576 바이트여야 함)');
+  if (!confirm('Tab5 의 0x11000~0x17000 을 이 파일로 덮어씁니다. 계속할까요?')) { say('취소'); return; }
+  await withChip(loader => loader.writeFlash({
+    fileArray: [{ data, address: ADDR }],
+    flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: false, compress: true,
+  }));
+  say('복원 완료');
+});
+</script>
+</html>
