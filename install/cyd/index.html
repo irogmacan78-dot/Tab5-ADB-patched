@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>ESP32-2432S028 화면 테스트 설치</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #111; color: #eee; display: flex;
+         flex-direction: column; align-items: center; justify-content: center; min-height: 100vh;
+         margin: 0; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; margin-bottom: 8px; }
+  p { color: #aaa; max-width: 420px; line-height: 1.5; }
+  esp-web-install-button { margin-top: 24px; }
+  button { font-size: 18px; padding: 14px 28px; border-radius: 10px; border: none;
+           background: #3b82f6; color: white; cursor: pointer; }
+  button:hover { background: #2563eb; }
+</style>
+</head>
+<body>
+  <h1>ESP32-2432S028 (2.8인치 CYD) 화면 테스트</h1>
+  <p>USB 케이블로 보드를 PC에 연결하고(크롬/엣지 필요) 아래 버튼을 눌러 포트를 선택하면 바로 설치됩니다.
+     화면에 빨강→초록→파랑이 뜬 다음 "LCD test OK" 글씨가 나오면 성공.</p>
+  <esp-web-install-button manifest="manifest.json">
+    <button slot="activate">설치하기</button>
+  </esp-web-install-button>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "ESP32-2432S028 LCD test",
+  "version": "1.0.0",
+  "new_install_prompt_erase": false,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        { "path": "cyd_test.ino.merged.bin", "offset": 0 }
+      ]
+    }
+  ]
+}
